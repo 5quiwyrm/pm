@@ -13,9 +13,9 @@ def main(w):
     w.refresh()
     filename = sys.argv[1]
     with open(filename, "r") as f:
-        win = Window(f.read().splitlines(), filename)
+        state = State(f.read().splitlines(), filename)
     import init
-    init.init(win)
+    init.init(state)
 
     ch = None
     while True:
@@ -23,13 +23,13 @@ def main(w):
         w.clear()
         if debug:
             w.addstr(c.LINES - 1, 0, f"key: {repr(str(ch))}, type: {type(ch)}")
-        win.display(w)
+        state.display(w)
         ch = None
         try:
             ch = w.getkey()
         except:
             pass
-        win.process_key(ch)
+        state.process_key(ch)
         w.refresh()
 
 c.wrapper(main)

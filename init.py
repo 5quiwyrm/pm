@@ -1,7 +1,10 @@
 from common import *
 import curses as c
+from templates import *
+import copy
 
-def init(win):
+def init(state):
+    win = state.win()
     win.key_bindings["KEY_UP"] = move_up
     win.key_bindings["KEY_DOWN"] = move_down
     win.key_bindings["KEY_LEFT"] = move_left
@@ -21,25 +24,32 @@ def init(win):
     win.key_bindings[ctrlise('g')] = repeat_cmd
     win.key_bindings[ctrlise('f')] = next_word
     win.key_bindings[ctrlise('b')] = prev_word
-    win.process_key = lambda s: process_key(win, s)
-    win.display = lambda w: display(win, w)
+    state.process_key = lambda s: process_key(state, s)
+    state.display = lambda w: display(state, w)
     win.vars["message"] = ""
     win.vars["ctrlx"] = False
     win.vars["ctrlx_answer"] = ""
 
-def noop(win, _):
+def noop(a, _):
     pass
 
-def display(win, w):
+def display(state, w):
+    win = state.win()
     x = 0
-    bottom_lines = 0
-    if win.vars["message"] != "" or win.vars["ctrlx"]:
-        bottom_lines += 1
+    bottom_lines = 2
+    if "message" not in win.vars:
+        win.vars["message"] = ""
+    if "ctrlx" not in win.vars:
+        win.vars["ctrlx"] = False
+    if "ctrlx_answer" not in win.vars:
+        win.vars["ctrlx_answer"] = False
+    longest_number = len(str(len(win.lines) - 1))
     while x < c.LINES - bottom_lines and x + win._line < len(win.lines):
         w.addnstr(x, 0, win.lines[x + win._line][win._col:], c.COLS)
         x += 1
         if x >= len(win.lines):
-            break 
+            break
+    w.addnstr(c.LINES - 2, 0, statusline(state), c.COLS)
     if not win.vars["ctrlx"]:
         w.addnstr(c.LINES - 1, 0, win.vars["message"], c.COLS)
         w.move(win.cursor.line - win._line, win.cursor.col - win._col)
@@ -48,17 +58,22 @@ def display(win, w):
         w.addnstr(c.LINES - 1, 0, ("^X: " + win.vars["ctrlx_answer"]), c.COLS)
         w.move(c.LINES - 1, 4 + len(win.vars["ctrlx_answer"]))
 
-def process_key(win, key):
+def statusline(state):
+    win = state.win()
+    return f"[{state.windows_head}]: {win.filename}:{win.cursor.line}:{win.cursor.col}"
+
+def process_key(state, key):
+    win = state.win()
     if win.vars["ctrlx"]:
         sk = str(key)
         if sk == "\n":
-            exec_command(win, win.vars["ctrlx_answer"])
+            exec_command(state, win.vars["ctrlx_answer"])
         elif sk == "\t":
             win.vars["ctrlx_answer"] += "    "
         elif sk == "KEY_BACKSPACE":
             if win.vars["ctrlx_answer"] != "":
                 win.vars["ctrlx_answer"] = win.vars["ctrlx_answer"][:-1]
-        elif sk == ctrlise('k'):
+        elif sk == ctrlise('x'):
             win.vars["ctrlx_answer"] = ""
         elif sk == "~" or (key != None and ord(key[0]) >= 32) and len(sk) == 1:
             win.vars["ctrlx_answer"] += sk
@@ -68,13 +83,17 @@ def process_key(win, key):
         try:
             f = win.key_bindings[str(key)]
             try:
-                f(win, key)
+                try:
+                    f(win, key)
+                except:
+                    f(state, key)
             except Exception as e:
                 win.vars["message"] = str(e)
         except:
             win.vars["message"] = str(key)
             if key == "~" or (key != None and ord(key[0]) >= 32):
-                type_key(win, key)
+                if not ("block_typing" in win.vars):
+                    type_key(win, key)
             else:
                 c.beep()
 
@@ -243,17 +262,32 @@ def ctrlx(win, _):
 def repeat_cmd(win, _):
     exec_command(win, win.vars["ctrlx_answer"])
 
-def exec_command(win, cmd):
+def exec_command(state, cmd):
+    win = state.win()
     win.vars["ctrlx"] = False
-    
-    def open_file(filename):
-        with open(filename, "r") as f:
-            win.lines = f.read().splitlines()
-            win._line = 0
-            win._col = 0
-            win.cursor.line = 0
-            win.cursor.col = 0
-            win.filename = filename
+
+    def open_file(filename, create = False):
+        open_mode = "r"
+        if create:
+            open_mode = "a+"
+        with open(filename, open_mode) as f:
+            if create:
+                f.write("\n")
+            state.new_win(f.read().splitlines(), filename)
+            init(state)
+
+    def goto_line(line):
+        if line >= len(win.lines) or line < 0:
+            c.beep()
+            return "Line out of range!"
+        win.cursor.line = line
+        win._line = max(0, line - up_padding)
+
+    def create_file(filename):
+        with open(file, "a+") as f:
+            f.write("\n")
+            state.new_win([""], filename)
+            init(state)
 
     def find(pattern):
         if win.cursor.col != len(win.lines[win.cursor.line]):
@@ -289,8 +323,95 @@ def exec_command(win, cmd):
                 return f"found on line {win.cursor.line}, col {f}"
         return "exhausted search, try find(pattern)"
 
+    def ls(path = ".", pattern = ""):
+        import os
+        paths = os.listdir(path = path)
+        if pattern != "":
+            paths = list(filter(lambda s: pattern in s, paths))
+        state.new_win(paths, f"ls(path = {repr(path)}, pattern = {repr(pattern)})")
+        win = state.win()
+        win.key_bindings["KEY_UP"] = move_up
+        win.key_bindings["KEY_DOWN"] = move_down
+        win.key_bindings["KEY_LEFT"] = move_left
+        win.key_bindings["KEY_RIGHT"] = move_right
+        win.key_bindings["KEY_BACKSPACE"] = noop
+        win.key_bindings["KEY_RESIZE"] = noop
+        win.key_bindings[ctrlise('x')] = ctrlx
+
+        def open_file_at_line(x, _):
+            win = state.win()
+            open_file(win.lines[win.cursor.line])
+        
+        win.key_bindings["\n"] = open_file_at_line
+
+        win.vars["message"] = ""
+        win.vars["ctrlx"] = False
+        win.vars["ctrlx_answer"] = ""
+        win.vars["block_typing"] = True
+
+    def ls_buf():
+        state.new_win(list(a.filename for a in state.windows) + ["*ls_buf"], "*ls_buf")
+        win = state.win()
+        win.key_bindings["KEY_UP"] = move_up
+        win.key_bindings["KEY_DOWN"] = move_down
+        win.key_bindings["KEY_LEFT"] = move_left
+        win.key_bindings["KEY_RIGHT"] = move_right
+        win.key_bindings["KEY_BACKSPACE"] = noop
+        win.key_bindings["KEY_RESIZE"] = noop
+        win.key_bindings[ctrlise('x')] = ctrlx
+
+        def open_buf_at_line(state, _):
+            prev_head = state.windows_head
+            state.windows_head = state.win().cursor.line
+            state.windows.pop(prev_head)        
+        win.key_bindings["\n"] = open_buf_at_line
+
+        def kill_buf_at_line(state, _):
+            win = state.win()
+            if win.cursor.line == len(state.windows) - 1:
+                c.beep()
+                return
+            else:
+                if state.windows[win.cursor.line].filename[0] == '*':
+                    c.beep()
+                    return
+                state.windows.pop(win.cursor.line)
+            win.cursor.line -= 1
+            if win.cursor.line < 0:
+                win.cursor.line = 0
+            state.windows_head = len(state.windows) - 1
+            state.windows[state.windows_head].lines = list(a.filename for a in state.windows) + ["*ls_buf"]
+        win.key_bindings[ctrlise('k')] = kill_buf_at_line
+
+        win.vars["message"] = ""
+        win.vars["ctrlx"] = False
+        win.vars["ctrlx_answer"] = ""
+        win.vars["block_typing"] = True
+    lb = ls_buf
+    
+    def next_buf():
+        state.windows_head += 1
+        if state.windows_head >= len(state.windows):
+            state.windows_head = 0
+    nb = next_buf
+
+    def prev_buf():
+        state.windows_head -= 1
+        if state.windows_head < 0:
+            state.windows_head = len(state.windows) - 1
+    pb = prev_buf
+
+    def kill_buf():
+        state.windows.pop(state.windows_head)
+        prev_buf()
+    kb = kill_buf
+
     try:
         result = eval(cmd)
+        try:
+            result()
+        except:
+            pass
         win.vars["message"] = str(result)
     except Exception as e:
         win.vars["message"] = str(e)
