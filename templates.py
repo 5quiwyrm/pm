@@ -1,7 +1,7 @@
 from common import *
 
 def backspace(win, _):
-    # TODO: Implement regions and kill region
+    # TODO: [2] Implement regions and kill region
     if win.cursor.col != 0:
         win.lines[win.cursor.line] = kill_range(
             win.lines[win.cursor.line],

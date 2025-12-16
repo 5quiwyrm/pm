@@ -2,8 +2,10 @@ from common import *
 import curses as c
 from templates import *
 import copy
+import glob
 
 def init(state):
+    # TODO: by popular demand (one person), a vim mode should be implemented as an alterative, init_vim.py
     win = state.win()
     win.key_bindings["KEY_UP"] = move_up
     win.key_bindings["KEY_DOWN"] = move_down
@@ -11,9 +13,9 @@ def init(state):
     win.key_bindings["KEY_RIGHT"] = move_right
     win.key_bindings["KEY_BACKSPACE"] = backspace
     win.key_bindings["KEY_RESIZE"] = noop
-    win.key_bindings["\n"] = type_enter
+    win.key_bindings["^J"] = type_enter
     win.key_bindings[ctrlise('w')] = save_file
-    win.key_bindings["\t"] = tab
+    win.key_bindings["^I"] = tab
     win.key_bindings[ctrlise('e')] = end
     win.key_bindings[ctrlise('a')] = home
     win.key_bindings[ctrlise('r')] = reload_editor
@@ -42,7 +44,7 @@ def display(state, w):
     if "ctrlx" not in win.vars:
         win.vars["ctrlx"] = False
     if "ctrlx_answer" not in win.vars:
-        win.vars["ctrlx_answer"] = False
+        win.vars["ctrlx_answer"] = ""
     longest_number = len(str(len(win.lines) - 1))
     while x < c.LINES - bottom_lines and x + win._line < len(win.lines):
         w.addnstr(x, 0, win.lines[x + win._line][win._col:], c.COLS)
@@ -52,7 +54,7 @@ def display(state, w):
     w.addnstr(c.LINES - 2, 0, statusline(state), c.COLS)
     if not win.vars["ctrlx"]:
         w.addnstr(c.LINES - 1, 0, win.vars["message"], c.COLS)
-        w.move(win.cursor.line - win._line, win.cursor.col - win._col)
+        w.move(min(c.LINES - 1, win.cursor.line - win._line), min(c.COLS - 1, win.cursor.col - win._col))
         win.vars["message"] = ""
     else:
         w.addnstr(c.LINES - 1, 0, ("^X: " + win.vars["ctrlx_answer"]), c.COLS)
@@ -66,15 +68,17 @@ def process_key(state, key):
     win = state.win()
     if win.vars["ctrlx"]:
         sk = str(key)
-        if sk == "\n":
+        if sk == "^J":
             exec_command(state, win.vars["ctrlx_answer"])
-        elif sk == "\t":
+        elif sk == "^I":
             win.vars["ctrlx_answer"] += "    "
         elif sk == "KEY_BACKSPACE":
             if win.vars["ctrlx_answer"] != "":
                 win.vars["ctrlx_answer"] = win.vars["ctrlx_answer"][:-1]
         elif sk == ctrlise('x'):
             win.vars["ctrlx_answer"] = ""
+        elif sk.startswith("a-"):
+            pass
         elif sk == "~" or (key != None and ord(key[0]) >= 32) and len(sk) == 1:
             win.vars["ctrlx_answer"] += sk
         else:
@@ -90,8 +94,10 @@ def process_key(state, key):
             except Exception as e:
                 win.vars["message"] = str(e)
         except:
-            win.vars["message"] = str(key)
-            if key == "~" or (key != None and ord(key[0]) >= 32):
+            win.vars["message"] = str(key) + " : " + str(type(key))
+            if key.startswith("a-"):
+                pass 
+            elif key == "~" or (key != None and ord(key[0]) >= 32):
                 if not ("block_typing" in win.vars):
                     type_key(win, key)
             else:
@@ -152,24 +158,6 @@ def move_right(win, _):
         else:
             c.beep()
             return False
-
-def backspace(win, _):
-    # TODO: Implement regions and kill region
-    if win.cursor.col != 0:
-        win.lines[win.cursor.line] = kill_range(
-            win.lines[win.cursor.line],
-            win.cursor.col - 1,
-            win.cursor.col
-        )
-        win.cursor.col -= 1
-    else:
-        if win.cursor.line != 0:
-            l = win.lines.pop(win.cursor.line)
-            win.cursor.line -= 1
-            win.cursor.col = len(win.lines[win.cursor.line])
-            win.lines[win.cursor.line] += l
-        else:
-            c.beep()
 
 def type_enter(win, _):
     l = win.lines[win.cursor.line]
@@ -260,7 +248,10 @@ def ctrlx(win, _):
     win.vars["ctrlx"] = True
 
 def repeat_cmd(win, _):
-    exec_command(win, win.vars["ctrlx_answer"])
+    if isinstance(win, Window):
+        exec_command(win, win.vars["ctrlx_answer"])
+    else:
+        return "not a window"
 
 def exec_command(state, cmd):
     win = state.win()
@@ -279,7 +270,7 @@ def exec_command(state, cmd):
     def goto_line(line):
         if line >= len(win.lines) or line < 0:
             c.beep()
-            return "Line out of range!"
+            return "line out of range!"
         win.cursor.line = line
         win._line = max(0, line - up_padding)
 
@@ -323,11 +314,9 @@ def exec_command(state, cmd):
                 return f"found on line {win.cursor.line}, col {f}"
         return "exhausted search, try find(pattern)"
 
-    def ls(path = ".", pattern = ""):
+    def ls(path = ".", pattern = "/**/*"):
         import os
-        paths = os.listdir(path = path)
-        if pattern != "":
-            paths = list(filter(lambda s: pattern in s, paths))
+        paths = glob.glob(path + pattern, recursive = True)
         state.new_win(paths, f"ls(path = {repr(path)}, pattern = {repr(pattern)})")
         win = state.win()
         win.key_bindings["KEY_UP"] = move_up
@@ -342,7 +331,7 @@ def exec_command(state, cmd):
             win = state.win()
             open_file(win.lines[win.cursor.line])
         
-        win.key_bindings["\n"] = open_file_at_line
+        win.key_bindings["^J"] = open_file_at_line
 
         win.vars["message"] = ""
         win.vars["ctrlx"] = False
@@ -364,7 +353,7 @@ def exec_command(state, cmd):
             prev_head = state.windows_head
             state.windows_head = state.win().cursor.line
             state.windows.pop(prev_head)        
-        win.key_bindings["\n"] = open_buf_at_line
+        win.key_bindings["^J"] = open_buf_at_line
 
         def kill_buf_at_line(state, _):
             win = state.win()
@@ -380,7 +369,7 @@ def exec_command(state, cmd):
             if win.cursor.line < 0:
                 win.cursor.line = 0
             state.windows_head = len(state.windows) - 1
-            state.windows[state.windows_head].lines = list(a.filename for a in state.windows) + ["*ls_buf"]
+            state.windows[state.windows_head].lines = list(a.filename for a in state.windows)
         win.key_bindings[ctrlise('k')] = kill_buf_at_line
 
         win.vars["message"] = ""
@@ -388,6 +377,87 @@ def exec_command(state, cmd):
         win.vars["ctrlx_answer"] = ""
         win.vars["block_typing"] = True
     lb = ls_buf
+
+    def ls_todo(path = "."):
+        todos = []
+        paths = glob.glob(path + "/**/*", recursive = True)
+        for p in paths:
+            with open(p, "r") as f:
+                lines = f.read().splitlines()
+                for (idx, l) in enumerate(lines):
+                    cl = copy.deepcopy(l)
+                    cl = cl.strip()
+                    if cl.startswith("# TODO: "):
+                        todos.append(f"{p}:{idx} | {l.strip()}")
+        def todo_urgency(todo):
+            _, message = todo.split("# TODO: ", 1)
+            if message.startswith("["):
+                try:
+                    return int(message[1:].split("]", 1)[0]) # this gets the number in a string like this: [<num>]...
+                except:
+                    return -1
+            else:
+                return 0
+        todos.sort(key = todo_urgency, reverse = True)
+        state.new_win(todos, f"ls_todo(path = {repr(path)})")
+        win = state.win()
+        win.key_bindings["KEY_UP"] = move_up
+        win.key_bindings["KEY_DOWN"] = move_down
+        win.key_bindings["KEY_LEFT"] = move_left
+        win.key_bindings["KEY_RIGHT"] = move_right
+        win.key_bindings["KEY_BACKSPACE"] = noop
+        win.key_bindings["KEY_RESIZE"] = noop
+        win.key_bindings[ctrlise('x')] = ctrlx
+
+        def reload_todos(state, _):
+            todos = []
+            paths = glob.glob(path + "/**/*", recursive = True)
+            for p in paths:
+                with open(p, "r") as f:
+                    lines = f.read().splitlines()
+                    for (idx, l) in enumerate(lines):
+                        cl = copy.deepcopy(l)
+                        cl = cl.strip()
+                        if cl.startswith("# TODO: "):
+                            todos.append(f"{p}:{idx} | {l.strip()}")
+            todos.sort(key = todo_urgency, reverse = True)
+            state.win().lines = todos
+
+        win.key_bindings[ctrlise('r')] = reload_todos
+
+        win.vars["message"] = ""
+        win.vars["ctrlx"] = False
+        win.vars["ctrlx_answer"] = ""
+        win.vars["block_typing"] = True
+
+        def open_todo_at_line(state, _):
+            win = state.win()
+            line = win.lines[win.cursor.line]
+            path, rest = line.split(":", 1)
+            line_num, rest = rest.split(" | ", 1)
+            open_file(path.strip())
+            init(state)
+            try:
+                state.win().cursor.line = int(line_num)
+                state.win()._line = max(0, int(line_num) - up_padding)
+            except:
+                return "unreachable: bad line number"
+        win.key_bindings['^J'] = open_todo_at_line
+
+        def open_todo_at_line_new_win(state, _):
+            win = state.win()
+            line = win.lines[win.cursor.line]
+            path, rest = line.split(":", 1)
+            line_num, rest = rest.split(" | ", 1)
+            state.new_win([""], "")
+            open_todo_at_line(path.strip())
+            init(state)
+            try:
+                state.win().cursor.line = int(line_num)
+                state.win()._line = max(0, int(line_num) - up_padding)
+            except:
+                return "unreachable: bad line number"
+        win.key_bindings['^I'] = open_todo_at_line_new_win
     
     def next_buf():
         state.windows_head += 1

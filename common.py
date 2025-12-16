@@ -1,5 +1,8 @@
 def ctrlise(key):
-    return chr(ord(key) - ord('a') + 1)
+    return "^" + key.upper()
+
+def altise(key):
+    return "a-" + key
 
 def kill_range(original, start_idx, end_idx):
     return original[:start_idx] + original[end_idx:]

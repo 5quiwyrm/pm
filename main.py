@@ -5,10 +5,7 @@ import copy
 from common import *
 import sys
 
-debug = False
-
 def main(w):
-    global debug
     w.clear()
     w.refresh()
     filename = sys.argv[1]
@@ -19,17 +16,25 @@ def main(w):
 
     ch = None
     while True:
-        # TODO: support A-<key> combos: https://stackoverflow.com/questions/22362076/how-to-detect-curses-alt-key-combinations-in-python
         w.clear()
-        if debug:
-            w.addstr(c.LINES - 1, 0, f"key: {repr(str(ch))}, type: {type(ch)}")
         state.display(w)
-        ch = None
+        key = None
         try:
-            ch = w.getkey()
+            ch = w.getch()
+            if ch == 27: # ALT
+                w.nodelay(True)
+                chh = ""
+                try:
+                    chh = w.getkey()
+                except:
+                    break # something has gone very wrong
+                w.nodelay(False)
+                key = "a-" + chh
+            else:
+                key = (c.keyname(ch)).decode("utf-8")
         except:
             pass
-        state.process_key(ch)
+        state.process_key(key)
         w.refresh()
 
 c.wrapper(main)
