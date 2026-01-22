@@ -7,30 +7,30 @@ import re
 
 def init(state):
     win = state.win()
-    win.key_bindings["KEY_UP"] = move_up
-    win.key_bindings["KEY_DOWN"] = move_down
-    win.key_bindings["KEY_LEFT"] = move_left
-    win.key_bindings["KEY_RIGHT"] = move_right
+    win.key_bindings["KEY_UP"]        = move_up
+    win.key_bindings["KEY_DOWN"]      = move_down
+    win.key_bindings["KEY_LEFT"]      = move_left
+    win.key_bindings["KEY_RIGHT"]     = move_right
     win.key_bindings["KEY_BACKSPACE"] = backspace
-    win.key_bindings["KEY_RESIZE"] = noop
-    win.key_bindings["^J"] = type_enter
-    win.key_bindings[ctrlise('w')] = save_file
-    win.key_bindings["^I"] = tab
-    win.key_bindings["KEY_BTAB"] = btab
-    win.key_bindings[ctrlise('e')] = end
-    win.key_bindings[ctrlise('a')] = home
-    win.key_bindings[ctrlise('d')] = page_down
-    win.key_bindings[ctrlise('u')] = page_up
-    win.key_bindings[ctrlise('x')] = ctrlx
-    win.key_bindings[ctrlise('k')] = del_line
-    win.key_bindings[ctrlise('g')] = repeat_cmd
-    win.key_bindings[ctrlise('f')] = next_word
-    win.key_bindings[ctrlise('b')] = prev_word
-    win.key_bindings[ctrlise('r')] = make_range
+    win.key_bindings["KEY_RESIZE"]    = noop
+    win.key_bindings["^J"]            = type_enter
+    win.key_bindings[ctrlise('w')]    = save_file
+    win.key_bindings["^I"]            = tab
+    win.key_bindings["KEY_BTAB"]      = btab
+    win.key_bindings[ctrlise('e')]    = end
+    win.key_bindings[ctrlise('a')]    = home
+    win.key_bindings[ctrlise('d')]    = page_down
+    win.key_bindings[ctrlise('u')]    = page_up
+    win.key_bindings[ctrlise('x')]    = ctrlx
+    win.key_bindings[ctrlise('k')]    = del_line
+    win.key_bindings[ctrlise('g')]    = repeat_cmd
+    win.key_bindings[ctrlise('f')]    = next_word
+    win.key_bindings[ctrlise('b')]    = prev_word
+    win.key_bindings[ctrlise('r')]    = make_range
     state.process_key = lambda s: process_key(state, s)
     state.display = lambda w: display(state, w)
-    win.vars["message"] = ""
-    win.vars["ctrlx"] = False
+    win.vars["message"]      = ""
+    win.vars["ctrlx"]        = False
     win.vars["ctrlx_answer"] = ""
 
 def make_range(win, _):
@@ -52,8 +52,12 @@ down_padding = 10
 def normalise_cursor(win):
     if win.cursor.line >= len(win.lines):
         win.cursor.line = len(win.lines) - 1
+    if win.cursor.line < 0:
+        win.cursor.line = 0
     if win.cursor.col > len(win.lines[win.cursor.line]):
         win.cursor.col = len(win.lines[win.cursor.line])
+    if win.cursor.col < 0:
+        win.cursor.col = 0
     
     if win.cursor.line - up_padding < win._line:
         win._line = max(0, win.cursor.line - up_padding)
@@ -322,7 +326,6 @@ def open_file_raw(state, filename, create = False, reuse = True):
         if res == True:
             return
     with open(filename, open_mode) as f:
-        # TODO: [4] Implement optional window reuse when opening a file which is already opened
         if create:
             f.write("\n")
         new_win = Window(f.read().splitlines(), filename)
@@ -588,7 +591,24 @@ def exec_command(state, cmd):
                         lnum += 1
             except:
                 win.lines[win.cursor.line] = win.lines[win.cursor.line].replace(needle, new_needle)
-
+        return inner(win, 0)
+    
+    def align(query):
+        @handles_range
+        def inner(win, _):
+            try:
+                lb_line, lb_col, ub_line, ub_col = win.vars["mark_range"]
+                poss = []
+                for i in range(lb_line, ub_line + 1):
+                    poss.append(win.lines[i].find(query))
+                max_pos = max(poss)
+                ctr = 0
+                for i in range(lb_line, ub_line + 1):
+                    if poss[ctr] != -1:
+                        front, back = win.lines[i].split(query, 1)
+                        win.lines[i] = front.ljust(max_pos, " ") + query + back
+            except:
+                win.vars["mark_range"] = []
         return inner(win, 0)
 
     try:
