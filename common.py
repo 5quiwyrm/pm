@@ -17,6 +17,7 @@ class State:
         self.windows.append(Window(lines, filename))
         self.display = None     # State -> None
         self.process_key = None # State -> ch -> None
+        self.global_vars = {}
 
     def win(self):
         return self.windows[self.windows_head]

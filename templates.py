@@ -15,10 +15,26 @@ def handles_range(func):
         return func(win, other, **kwargs)
     return inner
 
+def handles_range_state(func):
+    def inner(state, other, **kwargs):
+        win = state.win()
+        try:
+            if len(win.vars["mark_range"]) == 2:
+                win.vars["mark_range"] += [win.cursor.line, win.cursor.col]
+            lb_line, lb_col, ub_line, ub_col = win.vars["mark_range"]
+            if lb_line > ub_line:
+                win.vars["mark_range"] = [ub_line, ub_col, lb_line, lb_col]
+            elif lb_line == ub_line and lb_col > ub_col:
+                win.vars["mark_range"] = [lb_line, ub_col, ub_line, lb_col]
+        except:
+            win.vars["mark_range"] = []
+        return func(state, other, **kwargs)
+    return inner
+
 def backspace(win, _):
-    try:
+    if win.vars["mark_range"] != []:
         backspace_mark(win, 0)
-    except:
+    else:
         backspace_no_mark(win, 0)
     win.vars["mark_range"] = []
 

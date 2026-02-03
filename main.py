@@ -29,7 +29,7 @@ def main(w):
         w.clear()
         state.display(w)
         key = None
-        # TODO: [2] Implement async input reading
+        # TODO: [1] Implement async input reading
         try:
             ch = w.getch()
             if ch == 27: # ALT
@@ -46,7 +46,7 @@ def main(w):
         except:
             pass
         if key == ctrlise('z'):
-            break
+            pass
         state.process_key(key)
         w.refresh()
 

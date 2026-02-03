@@ -27,6 +27,8 @@ def init(state):
     win.key_bindings[ctrlise('f')]    = next_word
     win.key_bindings[ctrlise('b')]    = prev_word
     win.key_bindings[ctrlise('r')]    = make_range
+    win.key_bindings[ctrlise('y')]    = yank_range
+    win.key_bindings[ctrlise('p')]    = paste_range
     state.process_key = lambda s: process_key(state, s)
     state.display = lambda w: display(state, w)
     win.vars["message"]      = ""
@@ -36,7 +38,7 @@ def init(state):
 def make_range(win, _):
     c.beep()
     if "mark_range" not in win.vars:
-        win.vars["mark_range"] = None
+        win.vars["mark_range"] = []
     if win.vars["mark_range"] == None:
         win.vars["mark_range"] = []
     if len(win.vars["mark_range"]) == 4:
@@ -99,7 +101,7 @@ def statusline(state):
         if len(line.rstrip()) > ruler:
             ruler_violation.append(idx)
     if "mark_range" not in win.vars:
-        win.vars["mark_range"] = None
+        win.vars["mark_range"] = []
     return f"[{state.windows_head}]: {win.filename}:{win.cursor.line}:{win.cursor.col} | mark: {win.vars['mark_range']}"
 
 def process_key(state, key):
@@ -124,6 +126,8 @@ def process_key(state, key):
     else:
         try:
             f = win.key_bindings[str(key)]
+            # TODO: [3] Refactor all f(win, _) functions to take state intsead, and use state.win().
+            # Could use a decorator to make my life easier.
             try:
                 try:
                     f(win, key)
@@ -252,7 +256,7 @@ def del_line(win, _):
         lb_line, _, ub_line, _ = win.vars["mark_range"]
         win.lines = win.lines[:lb_line] + win.lines[ub_line + 1:]
         win.cursor.line -= ub_line - lb_line
-        win.vars["mark_range"] = None
+        win.vars["mark_range"] = []
     except:
         win.lines.pop(win.cursor.line)
     win.cursor.col = 0
@@ -317,6 +321,20 @@ def open_file_location(state, _):
     except:
         return "unreachable: bad line number"
 
+@handles_range_state
+def yank_range(state, _):
+    win = state.win()
+    try: 
+        lb_line, _, ub_line, _ = win.vars["mark_range"]
+        state.global_vars["clipboard"] = win.lines[lb_line : ub_line + 1]
+        win.vars["mark_range"] = []
+    except:
+        state.global_vars["clipboard"] = [win.lines[win.cursor.line]]
+
+def paste_range(state, _):
+    win = state.win()
+    win.lines = win.lines[:win.cursor.line] + state.global_vars["clipboard"] + win.lines[win.cursor.line:]
+
 def open_file_raw(state, filename, create = False, reuse = True):
     open_mode = "r"
     if create:
@@ -333,17 +351,16 @@ def open_file_raw(state, filename, create = False, reuse = True):
         init(state)
 
 def basic_setup(win):
-    win.key_bindings["KEY_UP"] = move_up
-    win.key_bindings["KEY_DOWN"] = move_down
-    win.key_bindings["KEY_LEFT"] = move_left
-    win.key_bindings["KEY_RIGHT"] = move_right    
-    win.key_bindings["KEY_BACKSPACE"] = noop
-    win.key_bindings["KEY_RESIZE"] = noop
-    win.key_bindings[ctrlise('x')] = ctrlx
-    win.key_bindings[ctrlise('d')] = page_down
-    win.key_bindings[ctrlise('u')] = page_up
-    win.key_bindings[ctrlise('e')] = end
-    win.key_bindings[ctrlise('a')] = home
+    win.key_bindings["KEY_UP"]        = move_up
+    win.key_bindings["KEY_DOWN"]      = move_down
+    win.key_bindings["KEY_LEFT"]      = move_left
+    win.key_bindings["KEY_RIGHT"]     = move_right    
+    win.key_bindings["KEY_RESIZE"]    = noop
+    win.key_bindings[ctrlise('x')]    = ctrlx
+    win.key_bindings[ctrlise('d')]    = page_down
+    win.key_bindings[ctrlise('u')]    = page_up
+    win.key_bindings[ctrlise('e')]    = end
+    win.key_bindings[ctrlise('a')]    = home
     win.vars["message"] = ""
     win.vars["ctrlx"] = False
     win.vars["ctrlx_answer"] = ""
@@ -537,9 +554,14 @@ def exec_command(state, cmd):
     def run_cmd(cmd):
         import subprocess
         result = subprocess.run(cmd.split(), capture_output = True)
-        state.new_win(result.stdout.decode("utf-8").splitlines(), f"run_cmd({repr(cmd)})")
+        state.new_win(
+            result.stdout.decode("utf-8").splitlines() 
+            + ["In this command these errors were also generated:"] 
+            + result.stderr.decode("utf-8").splitlines() 
+            + [""], f"run_cmd({repr(cmd)})")
         init(state)
         state.win().key_bindings["^J"] = open_file_location
+        state.win().vars["block_typing"] = True
     
     def compile():
         win = state.win()
@@ -608,6 +630,8 @@ def exec_command(state, cmd):
                         front, back = win.lines[i].split(query, 1)
                         win.lines[i] = front.ljust(max_pos, " ") + query + back
             except:
+                pass
+            finally:
                 win.vars["mark_range"] = []
         return inner(win, 0)
 
